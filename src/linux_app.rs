@@ -644,6 +644,13 @@ struct DupState {
     error: Option<String>,
 }
 
+fn forget_trashed_duplicate(scan: &mut workshop::Scan, path: &Path) {
+    for (_, group) in &mut scan.groups {
+        group.retain(|p| p != path);
+    }
+    scan.groups.retain(|(_, group)| group.len() > 1);
+}
+
 enum Msg {
     Process(Vec<PathBuf>, String),
     Scan(Result<workshop::Scan>),
@@ -1070,10 +1077,7 @@ impl LinuxApp {
                 Msg::DupTrash(result) => match result {
                     Ok(path) => {
                         if let Some(scan) = &mut self.dup.scan {
-                            for (_, group) in &mut scan.groups {
-                                group.retain(|p| p != &path);
-                            }
-                            scan.groups.retain(|(_, g)| !g.is_empty());
+                            forget_trashed_duplicate(scan, &path);
                         }
                         self.notice = tr(self.p.en, "Přesunuto do koše", "Moved to trash").into();
                     }
@@ -3625,6 +3629,25 @@ pub fn run() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn confirmed_trash_removes_singletons_but_keeps_other_duplicate_groups() {
+        let paths = |names: &[&str]| names.iter().map(PathBuf::from).collect::<Vec<_>>();
+        let mut scan = workshop::Scan::default();
+        scan.groups = vec![
+            (true, paths(&["a", "b"])),
+            (false, paths(&["a", "c"])),
+            (true, paths(&["a", "d", "e"])),
+            (false, paths(&["f", "g"])),
+        ];
+
+        forget_trashed_duplicate(&mut scan, Path::new("a"));
+        forget_trashed_duplicate(&mut scan, Path::new("a"));
+        assert_eq!(
+            scan.groups,
+            vec![(true, paths(&["d", "e"])), (false, paths(&["f", "g"]))]
+        );
+    }
 
     #[test]
     fn catalogs_match_and_have_icons() {
