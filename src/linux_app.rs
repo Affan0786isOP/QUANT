@@ -181,6 +181,17 @@ fn save_prefs(p: &Prefs) -> Result<()> {
     fs::rename(tmp, dir.join("preferences.json")).map_err(engine::err)
 }
 
+fn apply_output_folder(input: &str) -> std::io::Result<PathBuf> {
+    let path = PathBuf::from(input.trim());
+    let path = if path.is_absolute() {
+        path
+    } else {
+        std::path::absolute(path)?
+    };
+    fs::create_dir_all(&path)?;
+    Ok(path)
+}
+
 #[derive(Deserialize, Clone)]
 struct Tool {
     id: String,
@@ -2927,14 +2938,14 @@ impl LinuxApp {
                 self.folder_edit = dir.to_string_lossy().into_owned();
             }
             if ui.button(tr(en, "Použít", "Apply")).clicked() {
-                let path = PathBuf::from(self.folder_edit.trim());
                 if !self.folder_edit.trim().is_empty() {
-                    if let Err(e) = fs::create_dir_all(&path) {
-                        self.notice = engine::err(e);
-                    } else {
-                        self.p.folder = path;
-                        self.lib_loaded = false;
-                        self.notice = tr(en, "Složka změněna", "Folder updated").into();
+                    match apply_output_folder(&self.folder_edit) {
+                        Ok(path) => {
+                            self.p.folder = path;
+                            self.lib_loaded = false;
+                            self.notice = tr(en, "Složka změněna", "Folder updated").into();
+                        }
+                        Err(e) => self.notice = engine::err(e),
                     }
                 }
             }
@@ -3742,6 +3753,18 @@ mod tests {
             }]),
             |ctx| app.paint(ctx),
         );
+    }
+
+    #[test]
+    fn applied_output_folder_is_stable_across_launch_directories() {
+        let dir = tempfile::tempdir_in(".").unwrap();
+        let input = dir.path().file_name().unwrap().to_str().unwrap();
+        let selected = apply_output_folder(input).unwrap();
+        assert!(selected.is_absolute());
+        assert_eq!(selected, std::env::current_dir().unwrap().join(input));
+        let saved = serde_json::to_vec(&selected).unwrap();
+        let restored: PathBuf = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(dir.path().join("other-launch").join(restored), selected);
     }
 
     #[test]
