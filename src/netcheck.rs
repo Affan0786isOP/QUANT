@@ -8,7 +8,7 @@ use eframe::egui::{
 use std::{
     f32::consts::PI,
     io::{Read, Write},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering::SeqCst},
@@ -138,6 +138,14 @@ fn average(marks: &[(f64, u64)]) -> Option<f64> {
     (time > 0. && bytes > 0).then(|| bytes as f64 * 8. / 1e6 / time)
 }
 
+/// Stop and reap every child, including when a later command fails to spawn.
+fn stop_children(children: &mut [Child]) {
+    for child in children {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
 /// Runs every curl at once, counts what goes through the pipes and reports the
 /// speed live. It works as long as one of them does.
 fn transfer(
@@ -152,7 +160,13 @@ fn transfer(
         if upload {
             command.stdin(Stdio::piped());
         }
-        let mut child = command.spawn().map_err(|e| format!("curl: {e}"))?;
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(e) => {
+                stop_children(&mut children);
+                return Err(format!("curl: {e}"));
+            }
+        };
         let count = bytes.clone();
         let mut buffer = vec![0; 1 << 16];
         if let Some(mut pipe) = child.stdin.take() {
@@ -196,10 +210,7 @@ fn transfer(
     let failed = children
         .iter_mut()
         .all(|c| matches!(c.try_wait(), Ok(Some(status)) if !status.success()));
-    for child in &mut children {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
+    stop_children(&mut children);
     if cancel.load(SeqCst) {
         return Err("cancelled".into());
     }
