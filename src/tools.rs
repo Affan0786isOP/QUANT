@@ -79,46 +79,6 @@ fn lum(col: [u8; 3]) -> f32 {
         })
         .sum()
 }
-/// Changes only the whitespace of valid JSON, so key order and long numbers stay as written.
-fn format_json(s: &str, pretty: bool) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut depth = 0usize;
-    let (mut text, mut escaped) = (false, false);
-    let line = |out: &mut String, depth: usize| {
-        if pretty {
-            out.push('\n');
-            out.extend(std::iter::repeat_n("  ", depth));
-        }
-    };
-    for c in s.chars() {
-        if text {
-            out.push(c);
-            text = escaped || c != '"';
-            escaped = !escaped && c == '\\';
-            continue;
-        }
-        if c.is_ascii_whitespace() {
-            continue;
-        }
-        if matches!(c, '}' | ']') {
-            depth = depth.saturating_sub(1);
-            if !out.ends_with(['{', '[']) {
-                line(&mut out, depth);
-            }
-        } else if out.ends_with(['{', '[']) {
-            line(&mut out, depth);
-        }
-        out.push(c);
-        match c {
-            '"' => text = true,
-            '{' | '[' => depth += 1,
-            ',' => line(&mut out, depth),
-            ':' if pretty => out.push(' '),
-            _ => {}
-        }
-    }
-    out
-}
 fn transform(id: &str, s: &str, m: &str, n: f64, en: bool) -> Option<String> {
     let mut lines: Vec<_> = s.lines().map(str::trim).filter(|s| !s.is_empty()).collect();
     let value = || {
@@ -183,7 +143,7 @@ fn transform(id: &str, s: &str, m: &str, n: f64, en: bool) -> Option<String> {
         }
         "json" => {
             serde_json::from_str::<serde::de::IgnoredAny>(s).ok()?;
-            format_json(s, m != "Minify")
+            quant::text::format_valid_json(s, m != "Minify")
         }
         "b64" => {
             if m == "Decode" {

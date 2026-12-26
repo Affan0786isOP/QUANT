@@ -467,12 +467,8 @@ fn transform(id: &str, s: &str, m: &str, n: f64, en: bool) -> Option<String> {
             lines.join("\n")
         }
         "json" => {
-            let data = serde_json::from_str::<serde_json::Value>(s).ok()?;
-            if m == "Minify" {
-                data.to_string()
-            } else {
-                serde_json::to_string_pretty(&data).ok()?
-            }
+            serde_json::from_str::<serde_json::Value>(s).ok()?;
+            quant::text::format_valid_json(s, m != "Minify")
         }
         "b64" => {
             if m == "Decode" {
@@ -3676,6 +3672,47 @@ mod tests {
                 .contains("1000 KB")
         );
         assert!(transform("b64", "??", "Decode", 0., true).is_none());
+    }
+
+    #[test]
+    fn json_format_preserves_source_tokens() {
+        let fixture = r#"{"b": 12345678901234567890123, "a": [ ], "c": "x\" { : , y"}"#;
+        assert_eq!(
+            transform("json", fixture, "Minify", 0., true).as_deref(),
+            Some(r#"{"b":12345678901234567890123,"a":[],"c":"x\" { : , y"}"#)
+        );
+        let fixture = r#" { "z": -0, "z": 1.2300E+05, "s": "a\\b\t\u0041\" : , [ ]" } "#;
+        assert_eq!(
+            transform("json", fixture, "Minify", 0., true).as_deref(),
+            Some(r#"{"z":-0,"z":1.2300E+05,"s":"a\\b\t\u0041\" : , [ ]"}"#)
+        );
+        assert_eq!(
+            transform("json", fixture, "Pretty", 0., true).as_deref(),
+            Some(
+                r#"{
+  "z": -0,
+  "z": 1.2300E+05,
+  "s": "a\\b\t\u0041\" : , [ ]"
+}"#
+            )
+        );
+        for mode in ["Minify", "Pretty"] {
+            assert_eq!(
+                transform("json", " -0.000e+01 ", mode, 0., true).as_deref(),
+                Some("-0.000e+01")
+            );
+            for invalid in [
+                "",
+                "[1,]",
+                "{} {}",
+                "01",
+                r#""\q""#,
+                r#""\uD800""#,
+                "1e9999",
+            ] {
+                assert_eq!(transform("json", invalid, mode, 0., true), None);
+            }
+        }
     }
 
     #[test]

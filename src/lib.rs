@@ -7,6 +7,7 @@ pub mod mega;
 pub mod netcheck;
 mod pictures;
 pub mod system;
+pub mod text;
 
 #[cfg(test)]
 mod tests {
